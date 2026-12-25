@@ -123,6 +123,36 @@ namespace ESB
 		curves.store(std::move(made), std::memory_order_release);
 	}
 
+	// Everything the menu shows that isn't in the [Sound] group that ReadSound covers. a_user is
+	// read over a_main; ResetSound passes the main file as both, to put the menu back to it.
+	void Settings::ReadOthers(const std::filesystem::path& a_main, const std::filesystem::path& a_user)
+	{
+		const auto& main = a_main;
+		const auto& user = a_user;
+		enabled = Integer(user, L"General", L"bEnabled", Integer(main, L"General", L"bEnabled", enabled)) != 0;
+		loader = Integer(user, L"Loader", L"bLoader", Integer(main, L"Loader", L"bLoader", loader)) != 0;
+		reviveActors = Integer(user, L"Loader", L"bReviveActors", Integer(main, L"Loader", L"bReviveActors", reviveActors)) != 0;
+		stepHavok = Integer(user, L"Loader", L"bStepHavok", Integer(main, L"Loader", L"bStepHavok", stepHavok)) != 0;
+		animateObjects = Integer(user, L"Loader", L"bAnimateObjects", Integer(main, L"Loader", L"bAnimateObjects", animateObjects)) != 0;
+		enterDelay = std::clamp(Number(user, L"Loader", L"fEnterDelay", Number(main, L"Loader", L"fEnterDelay", enterDelay)), 0.5f, 60.0f);
+		rooms = Integer(user, L"Loader", L"bRooms", Integer(main, L"Loader", L"bRooms", rooms)) != 0;
+		roomDistance = std::clamp(Number(user, L"Loader", L"fRoomDistance", Number(main, L"Loader", L"fRoomDistance", roomDistance)), 300.0f, 4000.0f);
+		remap = Integer(user, L"Sound", L"bRemap", Integer(main, L"Sound", L"bRemap", remap)) != 0;
+		weatherInSkyDome = Integer(user, L"Sound", L"bWeatherInSkyDome", Integer(main, L"Sound", L"bWeatherInSkyDome", weatherInSkyDome)) != 0;
+		ownerRadius = std::clamp(Number(user, L"Sound", L"fOwnerRadius", Number(main, L"Sound", L"fOwnerRadius", ownerRadius)), 0.0f, 2000.0f);
+		roomHalf = std::clamp(Number(user, L"Sound", L"fRoomHalf", Number(main, L"Sound", L"fRoomHalf", roomHalf)), 1024.0f, 16384.0f);
+		streetReach = std::clamp(Number(user, L"Sound", L"fStreetReach", Number(main, L"Sound", L"fStreetReach", streetReach.load())), 512.0f, 20000.0f);
+		doorNear = std::clamp(Number(user, L"Sound", L"fDoorNear", Number(main, L"Sound", L"fDoorNear", doorNear.load())), 0.0f, 4000.0f);
+		doorFar = std::clamp(Number(user, L"Sound", L"fDoorFar", Number(main, L"Sound", L"fDoorFar", doorFar.load())), 64.0f, 20000.0f);
+		doorFarPart = std::clamp(Number(user, L"Sound", L"fDoorFarPart", Number(main, L"Sound", L"fDoorFarPart", doorFarPart.load())), 0.0f, 1.0f);
+		talkDistance = std::clamp(Number(user, L"Sound", L"fTalkDistance", Number(main, L"Sound", L"fTalkDistance", talkDistance)), 0.0f, 20000.0f);
+		footing = std::clamp(Number(user, L"Loader", L"fFooting", Number(main, L"Loader", L"fFooting", footing)), 10.0f, 2000.0f);
+		logSounds = Integer(user, L"Probe", L"bLogSounds", Integer(main, L"Probe", L"bLogSounds", logSounds)) != 0;
+		probeFilter = Integer(user, L"Probe", L"bProbeFilter", Integer(main, L"Probe", L"bProbeFilter", probeFilter)) != 0;
+		maxSoundLines = std::clamp(Integer(user, L"Probe", L"iMaxSoundLines", Integer(main, L"Probe", L"iMaxSoundLines", maxSoundLines)), 0, 500);
+		reportSeconds = std::clamp(Number(user, L"Probe", L"fReportSeconds", Number(main, L"Probe", L"fReportSeconds", reportSeconds)), 2.0f, 120.0f);
+	}
+
 	void Settings::ReadSound(const std::filesystem::path& a_file)
 	{
 		const auto read = [&](const wchar_t* a_key, std::atomic<float>& a_value, float a_min, float a_max) {
@@ -155,33 +185,9 @@ namespace ESB
 		const auto main = File(kMainFile);
 		const auto user = File(kUserFile);
 
-		// Every key reads the user's file over the main one, not just the sliders'. The rest used
-		// to be read from the main INI alone, which a build overwrites: a line put in user.ini was
-		// quietly ignored, and the file it belonged in was the only one that survived.
-		enabled = Integer(user, L"General", L"bEnabled", Integer(main, L"General", L"bEnabled", enabled)) != 0;
 		language = Word(user, L"General", L"sLanguage", Word(main, L"General", L"sLanguage", language));
 		Text::Use(language);
-		loader = Integer(user, L"Loader", L"bLoader", Integer(main, L"Loader", L"bLoader", loader)) != 0;
-		reviveActors = Integer(user, L"Loader", L"bReviveActors", Integer(main, L"Loader", L"bReviveActors", reviveActors)) != 0;
-		stepHavok = Integer(user, L"Loader", L"bStepHavok", Integer(main, L"Loader", L"bStepHavok", stepHavok)) != 0;
-		animateObjects = Integer(user, L"Loader", L"bAnimateObjects", Integer(main, L"Loader", L"bAnimateObjects", animateObjects)) != 0;
-		enterDelay = std::clamp(Number(user, L"Loader", L"fEnterDelay", Number(main, L"Loader", L"fEnterDelay", enterDelay)), 0.5f, 60.0f);
-		rooms = Integer(user, L"Loader", L"bRooms", Integer(main, L"Loader", L"bRooms", rooms)) != 0;
-		roomDistance = std::clamp(Number(user, L"Loader", L"fRoomDistance", Number(main, L"Loader", L"fRoomDistance", roomDistance)), 300.0f, 4000.0f);
-		remap = Integer(user, L"Sound", L"bRemap", Integer(main, L"Sound", L"bRemap", remap)) != 0;
-		weatherInSkyDome = Integer(user, L"Sound", L"bWeatherInSkyDome", Integer(main, L"Sound", L"bWeatherInSkyDome", weatherInSkyDome)) != 0;
-		ownerRadius = std::clamp(Number(user, L"Sound", L"fOwnerRadius", Number(main, L"Sound", L"fOwnerRadius", ownerRadius)), 0.0f, 2000.0f);
-		roomHalf = std::clamp(Number(user, L"Sound", L"fRoomHalf", Number(main, L"Sound", L"fRoomHalf", roomHalf)), 1024.0f, 16384.0f);
-		streetReach = std::clamp(Number(user, L"Sound", L"fStreetReach", Number(main, L"Sound", L"fStreetReach", streetReach.load())), 512.0f, 20000.0f);
-		doorNear = std::clamp(Number(user, L"Sound", L"fDoorNear", Number(main, L"Sound", L"fDoorNear", doorNear.load())), 0.0f, 4000.0f);
-		doorFar = std::clamp(Number(user, L"Sound", L"fDoorFar", Number(main, L"Sound", L"fDoorFar", doorFar.load())), 64.0f, 20000.0f);
-		doorFarPart = std::clamp(Number(user, L"Sound", L"fDoorFarPart", Number(main, L"Sound", L"fDoorFarPart", doorFarPart.load())), 0.0f, 1.0f);
-		talkDistance = std::clamp(Number(user, L"Sound", L"fTalkDistance", Number(main, L"Sound", L"fTalkDistance", talkDistance)), 0.0f, 20000.0f);
-		footing = std::clamp(Number(user, L"Loader", L"fFooting", Number(main, L"Loader", L"fFooting", footing)), 10.0f, 2000.0f);
-		logSounds = Integer(user, L"Probe", L"bLogSounds", Integer(main, L"Probe", L"bLogSounds", logSounds)) != 0;
-		probeFilter = Integer(user, L"Probe", L"bProbeFilter", Integer(main, L"Probe", L"bProbeFilter", probeFilter)) != 0;
-		maxSoundLines = std::clamp(Integer(user, L"Probe", L"iMaxSoundLines", Integer(main, L"Probe", L"iMaxSoundLines", maxSoundLines)), 0, 500);
-		reportSeconds = std::clamp(Number(user, L"Probe", L"fReportSeconds", Number(main, L"Probe", L"fReportSeconds", reportSeconds)), 2.0f, 120.0f);
+		ReadOthers(main, user);
 		ReadSound(main);
 		ReadSound(user);
 		// The user's file is read over the main one, which a new build overwrites.
@@ -192,9 +198,9 @@ namespace ESB
 		const auto      shown = CurvesNow();
 		logger::info("settings: {}{} | loader {} revive {} havok {} animate {} delay {:.1f} rooms {} within {:.0f} | remap {} heard {} street {:.2f} room {:.2f} steps {:.2f} speech {:.2f} work {:.2f} ambience {:.2f} weather {:.2f} | "
 					 "muffled above {:.0f} Hz over {} point(s), loudness over {} point(s){}, reverb {:.2f}/{:.2f}/{:.2f}/{:.2f} steps/speech/work/ambience | owner {:.0f} room half {:.0f} talk {:.0f} footing {:.0f} | filter probe {}",
-			std::filesystem::exists(main, error) ? "INI found" : "no INI, defaults", std::filesystem::exists(user, error) ? " + user file" : "", loader, reviveActors, stepHavok, animateObjects,
-			enterDelay, rooms, roomDistance, remap, streetHeard.load(), streetVolume.load(), roomVolume.load(), stepsVolume.load(), speechVolume.load(), workVolume.load(), ambienceVolume.load(), weatherVolume.load(), muffleHz.load(),
-			shown->muffle.size(), shown->loud.size(), shown->loud.empty() ? std::format(" (to {:.0f}, or the sound's own reach where longer)", streetReach.load()) : ""s, reverbSteps.load(), reverbSpeech.load(), reverbWork.load(), reverbAmbience.load(), ownerRadius, roomHalf, talkDistance, footing, probeFilter);
+			std::filesystem::exists(main, error) ? "INI found" : "no INI, defaults", std::filesystem::exists(user, error) ? " + user file" : "", loader.load(), reviveActors.load(), stepHavok.load(), animateObjects.load(),
+			enterDelay.load(), rooms.load(), roomDistance.load(), remap.load(), streetHeard.load(), streetVolume.load(), roomVolume.load(), stepsVolume.load(), speechVolume.load(), workVolume.load(), ambienceVolume.load(), weatherVolume.load(), muffleHz.load(),
+			shown->muffle.size(), shown->loud.size(), shown->loud.empty() ? std::format(" (to {:.0f}, or the sound's own reach where longer)", streetReach.load()) : ""s, reverbSteps.load(), reverbSpeech.load(), reverbWork.load(), reverbAmbience.load(), ownerRadius.load(), roomHalf.load(), talkDistance.load(), footing.load(), probeFilter.load());
 	}
 
 	void Settings::ResetSound()
@@ -216,6 +222,8 @@ namespace ESB
 		reverbAmbience = defaults.reverbAmbience.load();
 		const auto main = File(kMainFile);
 		ReadSound(main);
+		// The main file as both, so nothing of the user's own is read back in.
+		ReadOthers(main, main);
 		SetCurves(Word(main, L"Sound", L"sMuffleCurve", ""s), Word(main, L"Sound", L"sLoudnessCurve", ""s));
 	}
 
@@ -235,6 +243,25 @@ namespace ESB
 			}
 		};
 		put(L"General", L"sLanguage", language);
+		put(L"General", L"bEnabled", std::format("{:d}", enabled.load()));
+		for (const auto& [key, value] : std::initializer_list<std::pair<const wchar_t*, std::string>>{
+				 { L"bLoader", std::format("{:d}", loader.load()) },
+				 { L"bReviveActors", std::format("{:d}", reviveActors.load()) },
+				 { L"bStepHavok", std::format("{:d}", stepHavok.load()) },
+				 { L"bAnimateObjects", std::format("{:d}", animateObjects.load()) },
+				 { L"fFooting", std::format("{:.0f}", footing.load()) },
+				 { L"fEnterDelay", std::format("{:.1f}", enterDelay.load()) },
+				 { L"bRooms", std::format("{:d}", rooms.load()) },
+				 { L"fRoomDistance", std::format("{:.0f}", roomDistance.load()) } }) {
+			put(L"Loader", key, value);
+		}
+		for (const auto& [key, value] : std::initializer_list<std::pair<const wchar_t*, std::string>>{
+				 { L"bLogSounds", std::format("{:d}", logSounds.load()) },
+				 { L"bProbeFilter", std::format("{:d}", probeFilter.load()) },
+				 { L"iMaxSoundLines", std::format("{}", maxSoundLines.load()) },
+				 { L"fReportSeconds", std::format("{:.0f}", reportSeconds.load()) } }) {
+			put(L"Probe", key, value);
+		}
 		for (const auto& [key, value] : std::initializer_list<std::pair<const wchar_t*, std::string>>{
 				 { L"bStreetHeard", std::format("{:d}", streetHeard.load()) },
 				 { L"fStreetVolume", std::format("{:.3f}", streetVolume.load()) },
@@ -251,6 +278,15 @@ namespace ESB
 				 { L"fReverbWork", std::format("{:.3f}", reverbWork.load()) },
 				 { L"fReverbAmbience", std::format("{:.3f}", reverbAmbience.load()) },
 				 // The menu doesn't set these, but this file is the only place they survive a build.
+				 { L"bRemap", std::format("{:d}", remap.load()) },
+				 { L"bWeatherInSkyDome", std::format("{:d}", weatherInSkyDome.load()) },
+				 { L"fOwnerRadius", std::format("{:.0f}", ownerRadius.load()) },
+				 { L"fRoomHalf", std::format("{:.0f}", roomHalf.load()) },
+				 { L"fStreetReach", std::format("{:.0f}", streetReach.load()) },
+				 { L"fDoorNear", std::format("{:.0f}", doorNear.load()) },
+				 { L"fDoorFar", std::format("{:.0f}", doorFar.load()) },
+				 { L"fDoorFarPart", std::format("{:.2f}", doorFarPart.load()) },
+				 { L"fTalkDistance", std::format("{:.0f}", talkDistance.load()) },
 				 { L"sMuffleCurve", held->muffleText },
 				 { L"sLoudnessCurve", held->loudText } }) {
 			put(L"Sound", key, value);

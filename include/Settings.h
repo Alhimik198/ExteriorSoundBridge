@@ -18,27 +18,34 @@ namespace ESB
 		static constexpr float kStepsMost = kKindMost, kSpeechMost = kKindMost;
 
 		std::string language = "English";  // anything beginning with ru is Russian
-		bool  enabled = true;
-		bool  loader = true;          // our own street loader (off by itself next to Open World and the like)
-		bool  reviveActors = true;    // street NPCs into the high process
-		bool  stepHavok = true;       // street physics, once ground is found
-		bool  animateObjects = true;  // animated street objects (mills, fires)
-		float enterDelay = 2.0f;      // seconds in a space before the one behind the door is loaded
-		bool  rooms = true;           // the other direction: the room behind the nearest door heard in the street
-		float roomDistance = 1500.0f; // how near to the door it is loaded
-		bool  remap = true;           // street sounds moved to the interior door's side
+
+		// All of these are in the menu now, so all of them are written by the thread that draws the
+		// frame while game threads read them. Plain bools and floats would have been a data race on
+		// every one; most are read every frame.
+		std::atomic<bool>  enabled = true;
+		std::atomic<bool>  loader = true;          // our own street loader (off by itself next to Open World and the like)
+		std::atomic<bool>  reviveActors = true;    // street NPCs into the high process
+		std::atomic<bool>  stepHavok = true;       // street physics, once ground is found
+		std::atomic<bool>  animateObjects = true;  // animated street objects (mills, fires)
+		std::atomic<float> enterDelay = 2.0f;      // seconds in a space before the one behind the door is loaded
+		std::atomic<bool>  rooms = true;           // the other direction: the room behind the nearest door heard in the street
+		std::atomic<float> roomDistance = 1500.0f; // how near to the door it is loaded
+		std::atomic<bool>  remap = true;           // street sounds moved to the interior door's side
 
 		// Distances that used to be nailed into the code.
-		float ownerRadius = 200.0f;    // a sound this close to someone is taken for theirs
-		float roomHalf = 6144.0f;      // half the square round a door that counts as its room
-		float talkDistance = 3000.0f;  // nearer than this the player is, two street NPCs may talk
-		float footing = 100.0f;        // how far under someone of the street ground is still looked for
+		std::atomic<float> ownerRadius = 200.0f;    // a sound this close to someone is taken for theirs
+		std::atomic<float> roomHalf = 6144.0f;      // half the square round a door that counts as its room
+		std::atomic<float> talkDistance = 3000.0f;  // nearer than this the player is, two street NPCs may talk
+		std::atomic<float> footing = 100.0f;        // how far under someone of the street ground is still looked for
 
-		bool  logSounds = true;
-		bool  probeFilter = false;     // watch XAudio2's own filter calls (answered in 0.5.2, off by default)
-		bool  weatherInSkyDome = true;  // play our weather even in an interior that shows a sky dome
-		int   maxSoundLines = 40;     // per report
-		float reportSeconds = 10.0f;
+		std::atomic<bool>  logSounds = true;
+		std::atomic<bool>  probeFilter = false;        // watch XAudio2's own filter calls (answered in 0.5.2, off by default)
+		std::atomic<bool>  weatherInSkyDome = true;    // play our weather even in an interior that shows a sky dome
+		std::atomic<int>   maxSoundLines = 40;         // per report
+		std::atomic<float> reportSeconds = 10.0f;
+
+		// What each of these may be set to from the menu.
+		static constexpr float kReachMost = 20000.0f, kDoorMost = 8000.0f, kRoomHalfMost = 16384.0f;
 
 		// How the street sounds indoors: changed in the menu, read by the sound threads.
 		std::atomic<bool>  streetHeard = true;     // off: the same room without the street, to compare
@@ -100,10 +107,12 @@ namespace ESB
 		// Back to the main INI.
 		void ResetSound();
 
+		// Builds a whole new pair aside and puts it in with one store. Public: the menu sets them.
+		void SetCurves(std::string a_muffle, std::string a_loud);
+
 	private:
 		void ReadSound(const std::filesystem::path& a_file);
-		// Builds a whole new pair aside and puts it in with one store.
-		void SetCurves(std::string a_muffle, std::string a_loud);
+		void ReadOthers(const std::filesystem::path& a_main, const std::filesystem::path& a_user);
 
 		std::atomic<std::shared_ptr<const Curves>> curves{ std::make_shared<const Curves>() };
 	};

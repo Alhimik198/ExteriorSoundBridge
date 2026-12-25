@@ -57,6 +57,56 @@ namespace ESB::Menu
 			Tip(a_tip);
 		}
 
+		// A tick saves at once: there is nothing to drag, so nothing to let go of.
+		void Check(const char* a_label, std::atomic<bool>& a_value, const char* a_tip = nullptr)
+		{
+			bool value = a_value;
+			if (ImGui::Checkbox(a_label, &value)) {
+				a_value = value;
+				Save();
+			}
+			Tip(a_tip);
+		}
+
+		void Whole(const char* a_label, std::atomic<int>& a_value, int a_min, int a_max, const char* a_tip = nullptr)
+		{
+			int value = a_value;
+			if (ImGui::SliderInt(a_label, &value, a_min, a_max, "%d")) {
+				a_value = std::clamp(value, a_min, a_max);
+			}
+			if (ImGui::IsItemDeactivatedAfterEdit()) {
+				Save();
+			}
+			Tip(a_tip);
+		}
+
+		// The two curves, as text. Each keeps its own buffer between frames, filled from the setting
+		// the first time and from then on whatever is being typed; the pair is handed over whole once
+		// the field is left, since a half-typed curve would be read by the audio thread at once.
+		void Written(const char* a_label, bool a_loudness, const char* a_tip = nullptr)
+		{
+			static char forMuffle[256]{};
+			static char forLoud[256]{};
+			char* const buffer = a_loudness ? forLoud : forMuffle;
+			ImGui::InputText(a_label, buffer, 256);
+			if (ImGui::IsItemDeactivatedAfterEdit()) {
+				SKSE::GetTaskInterface()->AddTask([] {
+					Settings::Get().SetCurves(forMuffle, forLoud);
+					Settings::Get().SaveSound();
+				});
+			} else if (!ImGui::IsItemActive()) {
+				// Filled from the setting while this field isn't the one being typed in, so that
+				// "back to the INI" shows up here too. After the field, because IsItemActive asks
+				// about the last widget put up, and before it that would be the one above.
+				const auto  held = Settings::Get().CurvesNow();
+				const auto& text = a_loudness ? held->loudText : held->muffleText;
+				if (text != buffer) {
+					std::snprintf(buffer, 256, "%s", text.c_str());
+				}
+			}
+			Tip(a_tip);
+		}
+
 		void __stdcall RenderSound()
 		{
 			const auto& say = Text::Now();
@@ -87,6 +137,41 @@ namespace ESB::Menu
 			Slider(say.speech, settings.reverbSpeech, 0.0f, 1.0f, "%.2f", nullptr, "echoSpeech");
 			Slider(say.work, settings.reverbWork, 0.0f, 1.0f, "%.2f", nullptr, "echoWork");
 			Slider(say.ambience, settings.reverbAmbience, 0.0f, 1.0f, "%.2f", nullptr, "echoAmbience");
+
+			Slider(say.reverbAll, settings.reverb, 0.0f, 1.0f, "%.2f", nullptr, "echoAll");
+
+			ImGui::SeparatorText(say.groupDistance);
+			Slider(say.streetReach, settings.streetReach, 512.0f, Settings::kReachMost, "%.0f", say.streetReachTip);
+			Slider(say.doorNear, settings.doorNear, 0.0f, 4000.0f, "%.0f", say.doorNearTip);
+			Slider(say.doorFar, settings.doorFar, 64.0f, Settings::kDoorMost, "%.0f");
+			Slider(say.doorFarPart, settings.doorFarPart, 0.0f, 1.0f, "%.2f", say.doorFarPartTip);
+			Slider(say.roomHalf, settings.roomHalf, 1024.0f, Settings::kRoomHalfMost, "%.0f");
+			Slider(say.ownerRadius, settings.ownerRadius, 0.0f, 2000.0f, "%.0f");
+			Slider(say.talkDistance, settings.talkDistance, 0.0f, Settings::kReachMost, "%.0f");
+
+			ImGui::SeparatorText(say.groupCurves);
+			Written(say.muffleCurve, false, say.muffleCurveTip);
+			Written(say.loudCurve, true, say.muffleCurveTip);
+
+			ImGui::SeparatorText(say.groupStreet);
+			Check(say.loaderOn, settings.loader, say.loaderOnTip);
+			Check(say.reviveActors, settings.reviveActors);
+			Check(say.stepHavok, settings.stepHavok);
+			Check(say.animateObjects, settings.animateObjects);
+			Slider(say.footing, settings.footing, 10.0f, 2000.0f, "%.0f");
+			Slider(say.enterDelay, settings.enterDelay, 0.5f, 60.0f, "%.1f s");
+			Check(say.roomsOn, settings.rooms, say.roomsOnTip);
+			Slider(say.roomDistance, settings.roomDistance, 300.0f, 4000.0f, "%.0f");
+			Check(say.remapOn, settings.remap, say.remapOnTip);
+			Check(say.weatherInSkyDome, settings.weatherInSkyDome, say.weatherInSkyDomeTip);
+
+			ImGui::SeparatorText(say.groupProbe);
+			Check(say.logSounds, settings.logSounds);
+			Whole(say.maxSoundLines, settings.maxSoundLines, 0, 500);
+			Slider(say.reportSeconds, settings.reportSeconds, 2.0f, 120.0f, "%.0f s");
+			Check(say.probeFilter, settings.probeFilter, say.probeFilterTip);
+
+			ImGui::TextWrapped("%s", say.nextDoorNote);
 
 			ImGui::SeparatorText(say.groupLanguage);
 			const bool russian = &say == &Text::kRussian;

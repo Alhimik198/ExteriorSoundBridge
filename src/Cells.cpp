@@ -13,6 +13,48 @@ namespace ESB::Cells
 		std::atomic<bool> attaching = false;  // our own attach of a cell is running
 		std::atomic<bool> detaching = false;  // our own detach
 
+		// Attaching an exterior cell files every reference that carries a multibound in two maps.
+		// An interior keeps its own, in its loaded data; a worldspace keeps one pair for its whole
+		// grid, and indoors that pair doesn't exist -- the engine makes it when the grid attaches.
+		// So the attach of a street cell with a multibound in it reached into nothing and the game
+		// went down (crash-2026-12-25-15-43-18: AE 19437 -> 19486, a map at address zero).
+		// The cell's own maps are lent for the call, the ones an interior would use anyway: they
+		// are there already, both sides of the attach see the same pair, and they go with the cell
+		// when it detaches. Put back after, so nothing of ours outlives the call.
+		struct LentMultibounds
+		{
+			static_assert(offsetof(RE::LOADED_CELL_DATA, multiboundRefMap) == 0xB0);
+			static_assert(offsetof(RE::LOADED_CELL_DATA, refMultiboundMap) == 0xD0);
+			// 1.5.97 and 1.6.1170 alike: the pair sits right after the worldspace's portal graph.
+			static_assert(offsetof(RE::TESWorldSpace, unk138) == 0x138);
+			static_assert(offsetof(RE::TESWorldSpace, unk140) == 0x140);
+
+			explicit LentMultibounds(RE::TESObjectCELL* a_cell)
+			{
+				auto* loaded = a_cell->GetRuntimeData().loadedData;
+				auto* space = a_cell->IsInteriorCell() ? nullptr : a_cell->GetRuntimeData().worldSpace;
+				if (!loaded || !space || space->unk138 || space->unk140) {
+					return;
+				}
+				world = space;
+				world->unk138 = &loaded->multiboundRefMap;
+				world->unk140 = &loaded->refMultiboundMap;
+			}
+
+			~LentMultibounds()
+			{
+				if (world) {
+					world->unk138 = nullptr;
+					world->unk140 = nullptr;
+				}
+			}
+
+			LentMultibounds(const LentMultibounds&) = delete;
+			LentMultibounds& operator=(const LentMultibounds&) = delete;
+
+			RE::TESWorldSpace* world = nullptr;
+		};
+
 		struct While
 		{
 			explicit While(std::atomic<bool>& a_flag) :
@@ -109,7 +151,8 @@ namespace ESB::Cells
 
 		loadTempData(a_cell);
 		{
-			const While running(attaching);
+			const LentMultibounds lent(a_cell);
+			const While           running(attaching);
 			attachCell(a_cell, a_scene);
 			finishAttach(a_cell, true);
 		}
@@ -142,7 +185,8 @@ namespace ESB::Cells
 	{
 		static REL::Relocation<void (*)(RE::TESObjectCELL*, bool)> detach{ REL::RelocationID(18655, 19130) };
 		{
-			const While running(detaching);
+			const LentMultibounds lent(a_cell);
+			const While           running(detaching);
 			detach(a_cell, true);
 		}
 		// The engine takes a cell's grass off as the grid moves on; this one isn't in the grid.

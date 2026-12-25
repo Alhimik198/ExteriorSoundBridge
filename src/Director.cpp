@@ -580,7 +580,7 @@ namespace ESB::Director
 				return;
 			}
 			if (look && distance > 300.0f) {
-				const auto nearer = FindEntrance(std::min(distance * 0.6f, settings.roomDistance));
+				const auto nearer = FindEntrance(std::min(distance * 0.6f, settings.roomDistance.load()));
 				if (nearer && nearer->room != way->room) {
 					// Looks are half a second apart, so this is a second and a half of standing by
 					// the other door rather than running past it.
