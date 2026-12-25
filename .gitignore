@@ -1,0 +1,24 @@
+# Build output
+/build/
+/build-tests/
+/out/
+/.vs/
+/vcpkg_installed/
+CMakeUserPresets.json
+*.user
+*.aps
+
+# Binaries & intermediates
+*.pdb
+*.ilk
+*.exp
+*.obj
+*.tlog
+
+# Local logs / exports / archives
+*.log
+*.tmp
+*.bak
+*.zip
+*.rar
+__pycache__/

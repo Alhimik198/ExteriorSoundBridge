@@ -1,0 +1,10 @@
+[General]
+modid=0
+version=@PROJECT_VERSION@
+newestVersion=@PROJECT_VERSION@
+category="0,"
+nexusFileStatus=1
+installationFile=
+repository=
+ignoredVersion=
+comments=Exterior Sound Bridge: probe build (live street sounds indoors)
