@@ -87,7 +87,8 @@ namespace ESB
 
 		std::vector<Stilled>                     stilled;
 		std::unordered_map<RE::FormID, Footing>  footings;
-		std::unordered_map<RE::FormID, int>      heldTimes;  // how often each was left without ground
+		std::unordered_map<RE::FormID, int>      heldTimes;   // how often each was left without ground
+		std::unordered_map<RE::FormID, int>      letGoTimes;  // and how often the ground came back
 
 		std::size_t roundNext = 0;
 		float       roundTimer = 0.0f;

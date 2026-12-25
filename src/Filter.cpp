@@ -129,9 +129,19 @@ namespace ESB::Filter
 				logger::warn("filter: the voices' table is not what was expected, the probe stays off");
 				return;
 			}
+			// Both old pointers are taken from the table BEFORE either thunk is put in. Written the
+			// other way round -- assigning what write_vfunc returns -- a thunk goes live one
+			// statement before the pointer it calls is set, and the audio thread is in here some
+			// two hundred times a second: it would have called through a null.
+			originalDirect = reinterpret_cast<SetFilter>(table[kSetFilterParameters]);
+			originalSend = reinterpret_cast<SetOutputFilter>(table[kSetOutputFilterParameters]);
+			if (!originalDirect || !originalSend) {
+				logger::warn("filter: the voices' table has no filter call where one was expected, the probe stays off");
+				return;
+			}
 			REL::Relocation<std::uintptr_t> voices(reinterpret_cast<std::uintptr_t>(table));
-			originalDirect = reinterpret_cast<SetFilter>(voices.write_vfunc(kSetFilterParameters, DirectThunk));
-			originalSend = reinterpret_cast<SetOutputFilter>(voices.write_vfunc(kSetOutputFilterParameters, SendThunk));
+			voices.write_vfunc(kSetFilterParameters, DirectThunk);
+			voices.write_vfunc(kSetOutputFilterParameters, SendThunk);
 			watching.store(true, std::memory_order_relaxed);
 			logger::info("filter: watching XAudio2's two filter calls, over the voices' table at {:X}", reinterpret_cast<std::uintptr_t>(table));
 		});

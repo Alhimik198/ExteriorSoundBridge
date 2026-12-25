@@ -314,7 +314,10 @@ namespace ESB::Director
 					continue;
 				}
 				++tally.lines;
-				logger::info("  {} {} [{}] at {}{} | {:.0f} from the player, heard to {:.0f} | owner {} | positions {} moved {:.0f} | wall {} | {} ms | voice {}", street ? "STREET  " : "interior",
+				// "the far side of the door", which in room mode is a room and not the street: the label
+				// said STREET over an interior loop and read like a bug in the mapping.
+				logger::info("  {} {} [{}] at {}{} | {:.0f} from the player, heard to {:.0f} | owner {} | positions {} moved {:.0f} | wall {} | {} ms | voice {}",
+					street ? (way && way->room ? "ROOM    " : "STREET  ") : "interior",
 					NameOf(descriptor), NameOf(CategoryForm(sound.category)), Place(sound.last), sound.remapped ? " -> " + Place(heardAt) : ""s,
 					heardAt.GetDistance(player->GetPosition()), MaxDistance(sound.output),
 					owner ? std::format("'{}' {:08X}{}", owner->GetDisplayFullName(), owner->GetFormID(), ownerOutside ? " outside" : "") : "-"s, sound.positions,

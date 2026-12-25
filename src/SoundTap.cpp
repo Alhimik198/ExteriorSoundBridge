@@ -66,6 +66,7 @@ namespace ESB::SoundTap
 		constexpr std::size_t kSourceVoice = 0x128;
 		constexpr std::size_t kVolumeCurve = 0x1B8;        // X3DAUDIO_EMITTER::pVolumeCurve
 		constexpr std::size_t kDirectFilterCurve = 0x1C8;  // X3DAUDIO_EMITTER::pLPFDirectCurve
+		constexpr std::size_t kReverbFilterCurve = 0x1D0;  // X3DAUDIO_EMITTER::pLPFReverbCurve
 		constexpr std::size_t kReverbCurve = 0x1D8;        // X3DAUDIO_EMITTER::pReverbCurve
 		constexpr float       kFallbackRate = 48000.0f;    // only until the voice says its own
 
@@ -78,6 +79,7 @@ namespace ESB::SoundTap
 		static_assert(offsetof(RE::BSXAudio2GameSound, sourceVoice) == kSourceVoice);
 		static_assert(offsetof(RE::BSXAudio2GameSound, emitter) + offsetof(RE::X3DAUDIO_EMITTER, pVolumeCurve) == kVolumeCurve);
 		static_assert(offsetof(RE::BSXAudio2GameSound, emitter) + offsetof(RE::X3DAUDIO_EMITTER, pLPFDirectCurve) == kDirectFilterCurve);
+		static_assert(offsetof(RE::BSXAudio2GameSound, emitter) + offsetof(RE::X3DAUDIO_EMITTER, pLPFReverbCurve) == kReverbFilterCurve);
 		static_assert(offsetof(RE::BSXAudio2GameSound, emitter) + offsetof(RE::X3DAUDIO_EMITTER, pReverbCurve) == kReverbCurve);
 
 		// Guarded: plain data only in here.
@@ -303,14 +305,17 @@ namespace ESB::SoundTap
 			CurvePoint    loud[2]{ { 0.0f, 1.0f }, { 1.0f, 1.0f } };
 			CurvePoint    direct[2]{ { 0.0f, 1.0f }, { 1.0f, 1.0f } };
 			CurvePoint    reverb[2]{ { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+			CurvePoint    tail[2]{ { 0.0f, 1.0f }, { 1.0f, 1.0f } };
 			Curve         loudCurve{ loud, 2 };
 			Curve         directCurve{ direct, 2 };
 			Curve         reverbCurve{ reverb, 2 };
+			Curve         tailCurve{ tail, 2 };
 			// What the engine had there before us. Null is X3DAudio's own default, which for volume
 			// is the inverse square law -- not the same thing as "nothing", so it is put back.
 			Curve*        wasLoud = nullptr;
 			Curve*        wasDirect = nullptr;
 			Curve*        wasReverb = nullptr;
+			Curve*        wasTail = nullptr;
 			std::uint32_t rate = 0;   // of the voice: the cutoff is reckoned against it, not the mix
 			float         reach = 0.0f;  // how far the sound carries by its own model
 			RE::NiPoint3  heard;      // where it is heard, in the player's own space
@@ -324,6 +329,7 @@ namespace ESB::SoundTap
 		static_assert(offsetof(Muffle, loud) % alignof(float) == 0);
 		static_assert(offsetof(Muffle, direct) % alignof(float) == 0);
 		static_assert(offsetof(Muffle, reverb) % alignof(float) == 0);
+		static_assert(offsetof(Muffle, tail) % alignof(float) == 0);
 
 		template <class T>
 		T& Field(RE::BSGameSound* a_sound, std::size_t a_offset)
@@ -370,9 +376,11 @@ namespace ESB::SoundTap
 				state->wasLoud = Field<Curve*>(a_sound, kVolumeCurve);
 				state->wasDirect = Field<Curve*>(a_sound, kDirectFilterCurve);
 				state->wasReverb = Field<Curve*>(a_sound, kReverbCurve);
+				state->wasTail = Field<Curve*>(a_sound, kReverbFilterCurve);
 				Field<Curve*>(a_sound, kVolumeCurve) = &state->loudCurve;
 				Field<Curve*>(a_sound, kDirectFilterCurve) = &state->directCurve;
 				Field<Curve*>(a_sound, kReverbCurve) = &state->reverbCurve;
+				Field<Curve*>(a_sound, kReverbFilterCurve) = &state->tailCurve;
 			}
 			state->heard = a_heard;
 			state->placed = true;
@@ -391,6 +399,7 @@ namespace ESB::SoundTap
 			Field<Curve*>(a_sound, kVolumeCurve) = a_state ? a_state->wasLoud : nullptr;
 			Field<Curve*>(a_sound, kDirectFilterCurve) = a_state ? a_state->wasDirect : nullptr;
 			Field<Curve*>(a_sound, kReverbCurve) = a_state ? a_state->wasReverb : nullptr;
+			Field<Curve*>(a_sound, kReverbFilterCurve) = a_state ? a_state->wasTail : nullptr;
 		}
 
 		bool IsMuffled(RE::BSGameSound* a_sound)
@@ -467,9 +476,13 @@ namespace ESB::SoundTap
 			const float out = a_state.throughDoor ? a_state.heard.GetDistance(a_state.doorway) : away;
 			const float in = a_state.throughDoor ? a_state.doorway.GetDistance({ at.x, at.y, at.z }) : 0.0f;
 			const float level = settings.LoudPart(out, in, a_state.reach);
+			// The echo tail gets the same filter as the sound itself. X3DAudio's own default for it
+			// is 0.75 whatever the distance, so a sound muffled to 900 Hz came back off the room's
+			// walls brighter than it went out -- an echo of something that was never heard.
 			for (int i = 0; i < 2; ++i) {
 				a_state.loud[i].value = level;
 				a_state.direct[i].value = direct;
+				a_state.tail[i].value = direct;
 				a_state.reverb[i].value = echo;
 			}
 			return { cutoff, echo, level };

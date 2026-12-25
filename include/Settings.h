@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 // Read from ExteriorSoundBridge.ini, which is never written. What the menu changes goes to
 // ExteriorSoundBridge.user.ini, read over it.
 namespace ESB
@@ -33,7 +35,7 @@ namespace ESB
 		float footing = 100.0f;        // how far under someone of the street ground is still looked for
 
 		bool  logSounds = true;
-		bool  probeFilter = true;      // watch XAudio2's own filter calls (a probe: off in a release)
+		bool  probeFilter = false;     // watch XAudio2's own filter calls (answered in 0.5.2, off by default)
 		bool  weatherInSkyDome = true;  // play our weather even in an interior that shows a sky dome
 		int   maxSoundLines = 40;     // per report
 		float reportSeconds = 10.0f;
@@ -52,19 +54,29 @@ namespace ESB
 		// How much of the room's reverberation each kind is given.
 		std::atomic<float> reverbSteps = 0.2f, reverbSpeech = 0.2f, reverbWork = 0.2f, reverbAmbience = 0.2f;
 
-		// How the muffling falls with distance: pairs of "distance:part", the part a multiplier of
-		// muffleHz. One point, or none, is the same muffling at any distance. Read from the INI only.
-		std::vector<std::pair<float, float>> muffleFall;
-		// As it was written, kept so that saving the menu's settings doesn't drop it.
-		std::string muffleCurve;
-
-		// How loudness falls with distance, in the same "distance:part" points. Empty is the
-		// plugin's own default: straight from full at the door to nothing at the sound's own reach.
-		std::vector<std::pair<float, float>> loudFall;
-		std::string                          loudCurve;
+		// Both curves together, and never changed once made: the audio thread reads them inside
+		// SetPositionHook while the main thread may be rereading the INI, and a vector reassigned
+		// under a reader frees the very buffer being walked. So a whole new one is built aside and
+		// put in with one atomic store; a reader that holds the old one keeps it alive until it is
+		// done. This is also what lets the curves be reread without leaving the game.
+		//
+		// muffle: pairs of "distance:part", the part a multiplier of muffleHz. One point, or none,
+		// is the same muffling at any distance. loud: the same points for how loudness falls on the
+		// way out from the door. Each keeps the text it was written as, so that saving the menu's
+		// settings doesn't drop it.
+		struct Curves
+		{
+			std::vector<std::pair<float, float>> muffle, loud;
+			std::string                          muffleText, loudText;
+		};
+		[[nodiscard]] std::shared_ptr<const Curves> CurvesNow() const { return curves.load(std::memory_order_acquire); }
 		// a_out: from the door out to the sound. a_in: from the player in to the door. a_reach: the
 		// sound's own, 0 if it has none. The points, where given, shape the way out only.
 		[[nodiscard]] float LoudPart(float a_out, float a_in, float a_reach) const;
+
+		// The two below stand in for the old muffleCurve/loudCurve fields.
+		[[nodiscard]] std::string MuffleCurveText() const { return CurvesNow()->muffleText; }
+		[[nodiscard]] std::string LoudCurveText() const { return CurvesNow()->loudText; }
 
 		// The way in, from the doorway to the player: full until fDoorNear, down to fDoorFarPart at
 		// fDoorFar and no further. The weather has always faded this way; the rest of the street
@@ -90,5 +102,9 @@ namespace ESB
 
 	private:
 		void ReadSound(const std::filesystem::path& a_file);
+		// Builds a whole new pair aside and puts it in with one store.
+		void SetCurves(std::string a_muffle, std::string a_loud);
+
+		std::atomic<std::shared_ptr<const Curves>> curves{ std::make_shared<const Curves>() };
 	};
 }

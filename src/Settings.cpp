@@ -65,8 +65,9 @@ namespace ESB
 
 	float Settings::MufflePart(float a_distance) const
 	{
-		return Curve::PartAt(muffleFall, a_distance);
+		return Curve::PartAt(CurvesNow()->muffle, a_distance);
 	}
+
 
 	float Settings::DoorPart(float a_distance) const
 	{
@@ -78,8 +79,9 @@ namespace ESB
 
 	float Settings::LoudPart(float a_out, float a_in, float a_reach) const
 	{
-		if (!loudFall.empty()) {
-			return std::clamp(Curve::PartAt(loudFall, a_out), 0.0f, 1.0f) * DoorPart(a_in);
+		const auto held = CurvesNow();
+		if (!held->loud.empty()) {
+			return std::clamp(Curve::PartAt(held->loud, a_out), 0.0f, 1.0f) * DoorPart(a_in);
 		}
 		// Straight to nothing at the far edge of the street we load -- or at the sound's own reach
 		// where that asks for more, so nothing is cut shorter than it was authored to carry.
@@ -102,6 +104,23 @@ namespace ESB
 	namespace
 	{
 		std::vector<std::pair<float, float>> Points(const std::string& a_text) { return Curve::Read(a_text); }
+	}
+
+	void Settings::SetCurves(std::string a_muffle, std::string a_loud)
+	{
+		auto made = std::make_shared<Curves>();
+		made->muffle = Points(a_muffle);
+		made->loud = Points(a_loud);
+		if (!a_muffle.empty() && made->muffle.empty()) {
+			logger::warn("sMuffleCurve '{}' couldn't be read: points are 'distance:part', parted by commas", a_muffle);
+		}
+		if (!a_loud.empty() && made->loud.empty()) {
+			logger::warn("sLoudnessCurve '{}' couldn't be read: points are 'distance:part', parted by commas", a_loud);
+		}
+		made->muffleText = std::move(a_muffle);
+		made->loudText = std::move(a_loud);
+		// Whole and finished before anyone can see it.
+		curves.store(std::move(made), std::memory_order_release);
 	}
 
 	void Settings::ReadSound(const std::filesystem::path& a_file)
@@ -136,50 +155,46 @@ namespace ESB
 		const auto main = File(kMainFile);
 		const auto user = File(kUserFile);
 
-		enabled = Integer(main, L"General", L"bEnabled", enabled) != 0;
+		// Every key reads the user's file over the main one, not just the sliders'. The rest used
+		// to be read from the main INI alone, which a build overwrites: a line put in user.ini was
+		// quietly ignored, and the file it belonged in was the only one that survived.
+		enabled = Integer(user, L"General", L"bEnabled", Integer(main, L"General", L"bEnabled", enabled)) != 0;
 		language = Word(user, L"General", L"sLanguage", Word(main, L"General", L"sLanguage", language));
 		Text::Use(language);
-		loader = Integer(main, L"Loader", L"bLoader", loader) != 0;
-		reviveActors = Integer(main, L"Loader", L"bReviveActors", reviveActors) != 0;
-		stepHavok = Integer(main, L"Loader", L"bStepHavok", stepHavok) != 0;
-		animateObjects = Integer(main, L"Loader", L"bAnimateObjects", animateObjects) != 0;
-		enterDelay = std::clamp(Number(main, L"Loader", L"fEnterDelay", enterDelay), 0.5f, 60.0f);
-		rooms = Integer(main, L"Loader", L"bRooms", rooms) != 0;
-		roomDistance = std::clamp(Number(main, L"Loader", L"fRoomDistance", roomDistance), 300.0f, 4000.0f);
-		remap = Integer(main, L"Sound", L"bRemap", remap) != 0;
-		weatherInSkyDome = Integer(main, L"Sound", L"bWeatherInSkyDome", weatherInSkyDome) != 0;
-		ownerRadius = std::clamp(Number(main, L"Sound", L"fOwnerRadius", ownerRadius), 0.0f, 2000.0f);
-		roomHalf = std::clamp(Number(main, L"Sound", L"fRoomHalf", roomHalf), 1024.0f, 16384.0f);
-		streetReach = std::clamp(Number(main, L"Sound", L"fStreetReach", streetReach.load()), 512.0f, 20000.0f);
-		doorNear = std::clamp(Number(main, L"Sound", L"fDoorNear", doorNear.load()), 0.0f, 4000.0f);
-		doorFar = std::clamp(Number(main, L"Sound", L"fDoorFar", doorFar.load()), 64.0f, 20000.0f);
-		doorFarPart = std::clamp(Number(main, L"Sound", L"fDoorFarPart", doorFarPart.load()), 0.0f, 1.0f);
-		talkDistance = std::clamp(Number(main, L"Sound", L"fTalkDistance", talkDistance), 0.0f, 20000.0f);
-		footing = std::clamp(Number(main, L"Loader", L"fFooting", footing), 10.0f, 2000.0f);
-		logSounds = Integer(main, L"Probe", L"bLogSounds", logSounds) != 0;
-		probeFilter = Integer(main, L"Probe", L"bProbeFilter", probeFilter) != 0;
-		maxSoundLines = std::clamp(Integer(main, L"Probe", L"iMaxSoundLines", maxSoundLines), 0, 500);
-		reportSeconds = std::clamp(Number(main, L"Probe", L"fReportSeconds", reportSeconds), 2.0f, 120.0f);
+		loader = Integer(user, L"Loader", L"bLoader", Integer(main, L"Loader", L"bLoader", loader)) != 0;
+		reviveActors = Integer(user, L"Loader", L"bReviveActors", Integer(main, L"Loader", L"bReviveActors", reviveActors)) != 0;
+		stepHavok = Integer(user, L"Loader", L"bStepHavok", Integer(main, L"Loader", L"bStepHavok", stepHavok)) != 0;
+		animateObjects = Integer(user, L"Loader", L"bAnimateObjects", Integer(main, L"Loader", L"bAnimateObjects", animateObjects)) != 0;
+		enterDelay = std::clamp(Number(user, L"Loader", L"fEnterDelay", Number(main, L"Loader", L"fEnterDelay", enterDelay)), 0.5f, 60.0f);
+		rooms = Integer(user, L"Loader", L"bRooms", Integer(main, L"Loader", L"bRooms", rooms)) != 0;
+		roomDistance = std::clamp(Number(user, L"Loader", L"fRoomDistance", Number(main, L"Loader", L"fRoomDistance", roomDistance)), 300.0f, 4000.0f);
+		remap = Integer(user, L"Sound", L"bRemap", Integer(main, L"Sound", L"bRemap", remap)) != 0;
+		weatherInSkyDome = Integer(user, L"Sound", L"bWeatherInSkyDome", Integer(main, L"Sound", L"bWeatherInSkyDome", weatherInSkyDome)) != 0;
+		ownerRadius = std::clamp(Number(user, L"Sound", L"fOwnerRadius", Number(main, L"Sound", L"fOwnerRadius", ownerRadius)), 0.0f, 2000.0f);
+		roomHalf = std::clamp(Number(user, L"Sound", L"fRoomHalf", Number(main, L"Sound", L"fRoomHalf", roomHalf)), 1024.0f, 16384.0f);
+		streetReach = std::clamp(Number(user, L"Sound", L"fStreetReach", Number(main, L"Sound", L"fStreetReach", streetReach.load())), 512.0f, 20000.0f);
+		doorNear = std::clamp(Number(user, L"Sound", L"fDoorNear", Number(main, L"Sound", L"fDoorNear", doorNear.load())), 0.0f, 4000.0f);
+		doorFar = std::clamp(Number(user, L"Sound", L"fDoorFar", Number(main, L"Sound", L"fDoorFar", doorFar.load())), 64.0f, 20000.0f);
+		doorFarPart = std::clamp(Number(user, L"Sound", L"fDoorFarPart", Number(main, L"Sound", L"fDoorFarPart", doorFarPart.load())), 0.0f, 1.0f);
+		talkDistance = std::clamp(Number(user, L"Sound", L"fTalkDistance", Number(main, L"Sound", L"fTalkDistance", talkDistance)), 0.0f, 20000.0f);
+		footing = std::clamp(Number(user, L"Loader", L"fFooting", Number(main, L"Loader", L"fFooting", footing)), 10.0f, 2000.0f);
+		logSounds = Integer(user, L"Probe", L"bLogSounds", Integer(main, L"Probe", L"bLogSounds", logSounds)) != 0;
+		probeFilter = Integer(user, L"Probe", L"bProbeFilter", Integer(main, L"Probe", L"bProbeFilter", probeFilter)) != 0;
+		maxSoundLines = std::clamp(Integer(user, L"Probe", L"iMaxSoundLines", Integer(main, L"Probe", L"iMaxSoundLines", maxSoundLines)), 0, 500);
+		reportSeconds = std::clamp(Number(user, L"Probe", L"fReportSeconds", Number(main, L"Probe", L"fReportSeconds", reportSeconds)), 2.0f, 120.0f);
 		ReadSound(main);
 		ReadSound(user);
 		// The user's file is read over the main one, which a new build overwrites.
-		muffleCurve = Word(user, L"Sound", L"sMuffleCurve", Word(main, L"Sound", L"sMuffleCurve", ""s));
-		muffleFall = Points(muffleCurve);
-		if (!muffleCurve.empty() && muffleFall.empty()) {
-			logger::warn("sMuffleCurve '{}' couldn't be read: points are 'distance:part', parted by commas", muffleCurve);
-		}
-		loudCurve = Word(user, L"Sound", L"sLoudnessCurve", Word(main, L"Sound", L"sLoudnessCurve", ""s));
-		loudFall = Points(loudCurve);
-		if (!loudCurve.empty() && loudFall.empty()) {
-			logger::warn("sLoudnessCurve '{}' couldn't be read: points are 'distance:part', parted by commas", loudCurve);
-		}
+		SetCurves(Word(user, L"Sound", L"sMuffleCurve", Word(main, L"Sound", L"sMuffleCurve", ""s)),
+			Word(user, L"Sound", L"sLoudnessCurve", Word(main, L"Sound", L"sLoudnessCurve", ""s)));
 
 		std::error_code error;
+		const auto      shown = CurvesNow();
 		logger::info("settings: {}{} | loader {} revive {} havok {} animate {} delay {:.1f} rooms {} within {:.0f} | remap {} heard {} street {:.2f} room {:.2f} steps {:.2f} speech {:.2f} work {:.2f} ambience {:.2f} weather {:.2f} | "
 					 "muffled above {:.0f} Hz over {} point(s), loudness over {} point(s){}, reverb {:.2f}/{:.2f}/{:.2f}/{:.2f} steps/speech/work/ambience | owner {:.0f} room half {:.0f} talk {:.0f} footing {:.0f} | filter probe {}",
 			std::filesystem::exists(main, error) ? "INI found" : "no INI, defaults", std::filesystem::exists(user, error) ? " + user file" : "", loader, reviveActors, stepHavok, animateObjects,
 			enterDelay, rooms, roomDistance, remap, streetHeard.load(), streetVolume.load(), roomVolume.load(), stepsVolume.load(), speechVolume.load(), workVolume.load(), ambienceVolume.load(), weatherVolume.load(), muffleHz.load(),
-			muffleFall.size(), loudFall.size(), loudFall.empty() ? std::format(" (to {:.0f}, or the sound's own reach where longer)", streetReach.load()) : ""s, reverbSteps.load(), reverbSpeech.load(), reverbWork.load(), reverbAmbience.load(), ownerRadius, roomHalf, talkDistance, footing, probeFilter);
+			shown->muffle.size(), shown->loud.size(), shown->loud.empty() ? std::format(" (to {:.0f}, or the sound's own reach where longer)", streetReach.load()) : ""s, reverbSteps.load(), reverbSpeech.load(), reverbWork.load(), reverbAmbience.load(), ownerRadius, roomHalf, talkDistance, footing, probeFilter);
 	}
 
 	void Settings::ResetSound()
@@ -201,34 +216,48 @@ namespace ESB
 		reverbAmbience = defaults.reverbAmbience.load();
 		const auto main = File(kMainFile);
 		ReadSound(main);
-		muffleCurve = Word(main, L"Sound", L"sMuffleCurve", ""s);
-		muffleFall = Points(muffleCurve);
-		loudCurve = Word(main, L"Sound", L"sLoudnessCurve", ""s);
-		loudFall = Points(loudCurve);
+		SetCurves(Word(main, L"Sound", L"sMuffleCurve", ""s), Word(main, L"Sound", L"sLoudnessCurve", ""s));
 	}
 
 	bool Settings::SaveSound() const
 	{
+		// Key by key, through Windows' own INI writer, instead of writing the file afresh. Written
+		// afresh it used to take everything else in the file with it: fStreetReach, fDoorFar and
+		// the rest live in this file too, and the first touch of a slider in the menu wiped them.
+		// This way comments and keys the menu knows nothing about are left exactly as they were.
 		const auto user = File(kUserFile);
-		auto       temporary = user;
-		temporary += L".tmp";
-		std::ofstream file(temporary, std::ios::trunc);
-		file << "; Written by the menu of Exterior Sound Bridge, read over ExteriorSoundBridge.ini.\n"
-			 << std::format("[General]\nsLanguage={}\n", language)
-			 << "[Sound]\n"
-			 << std::format("bStreetHeard={:d}\nfStreetVolume={:.3f}\nfRoomVolume={:.3f}\nfStepsLevel={:.3f}\nfSpeechLevel={:.3f}\nfWorkVolume={:.3f}\nfAmbienceVolume={:.3f}\nfWeatherVolume={:.3f}\n"
-							"fMuffleHz={:.0f}\nfReverb={:.3f}\nfReverbSteps={:.3f}\nfReverbSpeech={:.3f}\nfReverbWork={:.3f}\nfReverbAmbience={:.3f}\n",
-					streetHeard.load(), streetVolume.load(), roomVolume.load(), stepsVolume.load(), speechVolume.load(), workVolume.load(), ambienceVolume.load(), weatherVolume.load(), muffleHz.load(), reverb.load(),
-					reverbSteps.load(), reverbSpeech.load(), reverbWork.load(), reverbAmbience.load())
-			 // The menu doesn't set the curve, but this file is the only place it survives a build.
-			 << std::format("sMuffleCurve={}\nsLoudnessCurve={}\n", muffleCurve, loudCurve);
-		file.close();
-		if (!file || !::MoveFileExW(temporary.c_str(), user.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-			logger::error("the menu's settings weren't saved (error {})", ::GetLastError());
-			std::error_code error;
-			std::filesystem::remove(temporary, error);
-			return false;
+		const auto held = CurvesNow();
+		bool       written = true;
+		const auto put = [&](const wchar_t* a_section, const wchar_t* a_key, const std::string& a_value) {
+			const auto wide = std::wstring(a_value.begin(), a_value.end());
+			if (!::WritePrivateProfileStringW(a_section, a_key, wide.c_str(), user.c_str())) {
+				written = false;
+			}
+		};
+		put(L"General", L"sLanguage", language);
+		for (const auto& [key, value] : std::initializer_list<std::pair<const wchar_t*, std::string>>{
+				 { L"bStreetHeard", std::format("{:d}", streetHeard.load()) },
+				 { L"fStreetVolume", std::format("{:.3f}", streetVolume.load()) },
+				 { L"fRoomVolume", std::format("{:.3f}", roomVolume.load()) },
+				 { L"fStepsLevel", std::format("{:.3f}", stepsVolume.load()) },
+				 { L"fSpeechLevel", std::format("{:.3f}", speechVolume.load()) },
+				 { L"fWorkVolume", std::format("{:.3f}", workVolume.load()) },
+				 { L"fAmbienceVolume", std::format("{:.3f}", ambienceVolume.load()) },
+				 { L"fWeatherVolume", std::format("{:.3f}", weatherVolume.load()) },
+				 { L"fMuffleHz", std::format("{:.0f}", muffleHz.load()) },
+				 { L"fReverb", std::format("{:.3f}", reverb.load()) },
+				 { L"fReverbSteps", std::format("{:.3f}", reverbSteps.load()) },
+				 { L"fReverbSpeech", std::format("{:.3f}", reverbSpeech.load()) },
+				 { L"fReverbWork", std::format("{:.3f}", reverbWork.load()) },
+				 { L"fReverbAmbience", std::format("{:.3f}", reverbAmbience.load()) },
+				 // The menu doesn't set these, but this file is the only place they survive a build.
+				 { L"sMuffleCurve", held->muffleText },
+				 { L"sLoudnessCurve", held->loudText } }) {
+			put(L"Sound", key, value);
 		}
-		return true;
+		if (!written) {
+			logger::error("the menu's settings weren't saved (error {})", ::GetLastError());
+		}
+		return written;
 	}
 }

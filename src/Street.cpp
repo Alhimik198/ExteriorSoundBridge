@@ -610,7 +610,9 @@ namespace ESB
 		for (auto& handle : lists->highActorHandles) {
 			const auto  actor = handle.get();
 			auto* const cell = actor ? actor->GetParentCell() : nullptr;
-			if (!cell || cell->IsInteriorCell() || cell->GetbhkWorld() != havok || actor->IsPlayerRef() || !actor->Get3D() || !actor->GetCharController() || actor->IsDead() ||
+			// Holds(cell), not just the same Havok world: an exterior cell the engine itself keeps
+			// shares that world, and its people are none of our business to move.
+			if (!cell || !Holds(cell) || cell->IsInteriorCell() || cell->GetbhkWorld() != havok || actor->IsPlayerRef() || !actor->Get3D() || !actor->GetCharController() || actor->IsDead() ||
 				actor->IsInRagdollState() || actor->IsOnMount() || actor->AsActorState()->IsSwimming() || !actor->GetRace() ||
 				actor->GetRace()->data.flags.any(RE::RACE_DATA::Flag::kFlies) || actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
 				continue;
@@ -624,13 +626,19 @@ namespace ESB
 			// again, they would be snapped back to it for good, walking on the spot. Their AI moves
 			// them a little even while held, and that step is their way out.
 			if (GroundBelow(havok, here, depth, actor.get())) {
-				if (footing.held) {
+				// Once per person, not once per let-go. Someone whose AI keeps walking off the edge
+				// is held and let go again every other frame -- in one visit this wrote 14,601 lines,
+				// 82% of the log, each one flushed to disk: Mila Valentia alone 6,005 times. The
+				// going back and forth is still counted, and the count goes in the summary below.
+				if (footing.held && ++letGoTimes[id] == 1) {
 					logger::info("street: ground under {:08X} '{}' again at ({:.0f},{:.0f},{:.0f}), let go", id, actor->GetDisplayFullName(), here.x, here.y, here.z);
 				}
 				footing = { here, false };
 			} else if (footing.held && GroundBelow(havok, footing.place, depth, actor.get())) {
 				// The street caught up under the place they were held at.
-				logger::info("street: ground under {:08X} '{}' again at the place held, let go", id, actor->GetDisplayFullName());
+				if (++letGoTimes[id] == 1) {
+					logger::info("street: ground under {:08X} '{}' again at the place held, let go", id, actor->GetDisplayFullName());
+				}
 				footing = { footing.place, false };
 			} else {
 				if (!footing.held && ++heldTimes[id] == 1) {
@@ -834,13 +842,17 @@ namespace ESB
 		footings.clear();
 		LightScene::Retire(std::move(scene));
 		scene = nullptr;
-		int holds = 0;
+		int holds = 0, letGos = 0;
 		for (const auto& [id, times] : heldTimes) {
 			holds += times;
 		}
-		logger::info("street: released ({}): {} cell(s) detached, {} left to the engine, {} person(s) held up {} time(s) for lack of ground, {:.1f} ms", a_reason, detached, forgotten,
-			heldTimes.size(), holds, Ms(started));
+		for (const auto& [id, times] : letGoTimes) {
+			letGos += times;
+		}
+		logger::info("street: released ({}): {} cell(s) detached, {} left to the engine, {} person(s) held up {} time(s) for lack of ground and let go {} time(s), {:.1f} ms", a_reason,
+			detached, forgotten, heldTimes.size(), holds, letGos, Ms(started));
 		heldTimes.clear();
+		letGoTimes.clear();
 
 		phase = Phase::kIdle;
 		world = nullptr;
